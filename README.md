@@ -14,7 +14,7 @@ Log every auto / cab ride (Rapido, Uber, Ola…) with the date, amount and payme
 | Part | Tech | Deploy to |
 |---|---|---|
 | Frontend (`client/`) | React + Vite + TypeScript, run with Bun | Vercel or Netlify |
-| Backend (`server/`) | Bun + Hono + TypeScript, JWT login (hono/jwt), argon2id hashing (built into Bun) | Render |
+| Backend (`server/`) | Bun + Hono + TypeScript, JWT login (hono/jwt), argon2id hashing (built into Bun) | Render (Docker) |
 | Database | PostgreSQL | Neon (free) |
 | Screenshots | Cloudinary (private images) | Cloudinary (free) |
 
@@ -32,7 +32,8 @@ Replacing or removing a screenshot, or deleting a ride, deletes the old image fr
 ```
 client/   React app (src/App.tsx, Dashboard.tsx, RideForm.tsx, api.ts, types.ts …)
 server/   Hono API (src/index.ts, auth.ts, rides.ts, db.ts, rateLimit.ts, env.ts)
-render.yaml          Render blueprint for the API
+server/Dockerfile    Docker image for the API (oven/bun, non-root)
+render.yaml          Render blueprint for the API (Docker)
 client/netlify.toml  Netlify build settings
 ```
 
@@ -76,14 +77,22 @@ Tables are created automatically when the server starts.
 
 ### 2. Backend — Render
 1. Render → **New → Blueprint** → choose this GitHub repo (it reads `render.yaml`).
-   Or **New → Web Service** with: Root directory `server`, Build `bun install --frozen-lockfile`, Start `bun run start`, env `BUN_VERSION=1.3.14`.
+   Render builds `server/Dockerfile`. Or create it by hand: **New → Web Service** → this repo → Language **Docker**, Root directory `server`.
 2. Set environment variables:
    - `DATABASE_URL` — the Neon connection string
    - `JWT_SECRET` — a long random string (the blueprint generates one)
    - `CLOUDINARY_URL` — the Cloudinary API environment variable
 3. Check `https://<your-api>.onrender.com/api/health` returns `{"ok":true}`.
 
-Render's free plan sleeps after 15 minutes without traffic; the first request after that takes ~30–60 seconds. The app shows "Waking up the server…" while it waits.
+Render's free plan sleeps after 15 minutes without traffic (Docker or not); the first request after that takes ~30–60 seconds. The app shows "Waking up the server…" while it waits. To keep it awake, have a free monitor such as cron-job.org or UptimeRobot open `/api/health` every 10 minutes.
+
+### Run the Docker image locally
+
+```bash
+cd server
+docker build -t au-expense-api .
+docker run --rm --env-file .env -e DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:5460/rides -p 4000:4000 au-expense-api
+```
 
 ### 3. Frontend — Vercel or Netlify
 - **Vercel:** Add New → Project → this repo → **Root Directory: `client`** (Vite and Bun are detected automatically from `bun.lock`).
