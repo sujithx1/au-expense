@@ -1,14 +1,17 @@
 # Render Blueprint for the API. In Render: New → Blueprint → pick this repo.
+# Render's native runtime includes Bun when server/bun.lock is present.
 services:
   - type: web
     name: ride-expenses-api
     runtime: node
     rootDir: server
     plan: free
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: bun install --frozen-lockfile
+    startCommand: bun run start
     healthCheckPath: /api/health
     envVars:
+      - key: BUN_VERSION
+        value: 1.3.14
       - key: DATABASE_URL
         sync: false # paste your Neon connection string
       - key: CLIENT_URL

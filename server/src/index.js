@@ -1,4 +1,4 @@
-import 'dotenv/config';
+// Bun loads .env automatically, so no dotenv package is needed
 import express from 'express';
 import cors from 'cors';
 import { migrate, query } from './db.js';

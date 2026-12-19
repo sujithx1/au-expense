@@ -13,9 +13,11 @@ Log every auto / cab ride (Rapido, Uber, Ola…) with the date, amount and payme
 
 | Part | Tech | Deploy to |
 |---|---|---|
-| Frontend (`client/`) | React + Vite | Vercel or Netlify |
-| Backend (`server/`) | Node.js + Express, JWT login, bcrypt | Render |
+| Frontend (`client/`) | React + Vite, run with Bun | Vercel or Netlify |
+| Backend (`server/`) | Bun + Express, JWT login, argon2id hashing (built into Bun) | Render |
 | Database | PostgreSQL | Neon (free) |
+
+Bun is the runtime and package manager for both parts (`bun install`, `bun run …`).
 
 Screenshots are stored in Postgres (`BYTEA`), so there is no extra file-storage service to set up.
 
@@ -28,7 +30,7 @@ client/netlify.toml  Netlify build settings
 
 ## Run locally
 
-Needs Node 20+ and a Postgres database (Docker is easiest).
+Needs [Bun](https://bun.sh) 1.3+ and a Postgres database (Docker is easiest).
 
 ```bash
 docker run -d --name rides-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rides -p 127.0.0.1:5460:5432 postgres:16-alpine
@@ -39,8 +41,8 @@ Backend:
 ```bash
 cd server
 cp .env.example .env   # set DATABASE_URL (port 5460 above) and a long JWT_SECRET
-npm install
-npm run dev            # http://localhost:4000
+bun install
+bun run dev            # http://localhost:4000 (Bun loads .env automatically)
 ```
 
 Frontend (in another terminal):
@@ -48,8 +50,8 @@ Frontend (in another terminal):
 ```bash
 cd client
 cp .env.example .env   # VITE_API_URL=http://localhost:4000
-npm install
-npm run dev            # http://localhost:5173
+bun install
+bun run dev            # http://localhost:5173
 ```
 
 Tables are created automatically when the server starts.
@@ -62,7 +64,7 @@ Tables are created automatically when the server starts.
 
 ### 2. Backend — Render
 1. Render → **New → Blueprint** → choose this GitHub repo (it reads `render.yaml`).
-   Or **New → Web Service** with: Root directory `server`, Build `npm install`, Start `npm start`.
+   Or **New → Web Service** with: Root directory `server`, Build `bun install --frozen-lockfile`, Start `bun run start`, env `BUN_VERSION=1.3.14`.
 2. Set environment variables:
    - `DATABASE_URL` — the Neon connection string
    - `JWT_SECRET` — a long random string (the blueprint generates one)
@@ -72,7 +74,7 @@ Tables are created automatically when the server starts.
 Render's free plan sleeps after 15 minutes without traffic; the first request after that takes ~30–60 seconds. The app shows "Waking up the server…" while it waits.
 
 ### 3. Frontend — Vercel or Netlify
-- **Vercel:** Add New → Project → this repo → **Root Directory: `client`** (Vite is detected automatically).
+- **Vercel:** Add New → Project → this repo → **Root Directory: `client`** (Vite and Bun are detected automatically from `bun.lock`).
 - **Netlify:** Add new site → this repo → **Base directory: `client`** (build settings come from `client/netlify.toml`).
 
 Set the environment variable `VITE_API_URL` to your Render URL (e.g. `https://ride-expenses-api.onrender.com`, no trailing slash), then deploy.
