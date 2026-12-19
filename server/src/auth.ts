@@ -48,6 +48,16 @@ export const auth = new Hono<AppEnv>();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 });
 auth.use('/login', limiter);
 auth.use('/register', limiter);
+auth.use('/username', limiter);
+auth.use('/password', limiter);
+
+// Returns the user if `password` is their current password, else null
+async function checkCurrentPassword(userId: number, password: string): Promise<UserRow | null> {
+  const { rows } = await query<UserRow>('SELECT id, username, password_hash FROM users WHERE id = $1', [userId]);
+  const user = rows[0];
+  if (!user || !(await Bun.password.verify(password, user.password_hash))) return null;
+  return user;
+}
 
 auth.post('/register', async (c) => {
   const body = await readJson(c);
@@ -88,4 +98,37 @@ auth.get('/me', requireAuth, async (c) => {
   const { rows } = await query<PublicUser>('SELECT id, username FROM users WHERE id = $1', [c.get('userId')]);
   if (!rows[0]) return c.json({ error: 'Account not found' }, 401);
   return c.json({ user: rows[0] });
+});
+
+// PUT /api/auth/username { username, currentPassword } — change your own username
+auth.put('/username', requireAuth, async (c) => {
+  const body = await readJson(c);
+  const username = normalizeUsername(body.username);
+  if (!USERNAME_RE.test(username)) {
+    return c.json({ error: 'Username must be 3–30 characters: letters, numbers, . _ or -' }, 400);
+  }
+  const user = await checkCurrentPassword(c.get('userId'), String(body.currentPassword ?? ''));
+  if (!user) return c.json({ error: 'Current password is wrong' }, 403);
+  if (user.username === username) return c.json({ user: publicUser(user) });
+
+  const { rows } = await query<PublicUser>(
+    `UPDATE users SET username = $1 WHERE id = $2
+     AND NOT EXISTS (SELECT 1 FROM users WHERE username = $1)
+     RETURNING id, username`,
+    [username, user.id]
+  );
+  if (!rows[0]) return c.json({ error: 'That username is taken' }, 409);
+  return c.json({ user: rows[0] });
+});
+
+// PUT /api/auth/password { currentPassword, newPassword } — change your own password
+auth.put('/password', requireAuth, async (c) => {
+  const body = await readJson(c);
+  const newPassword = String(body.newPassword ?? '');
+  if (newPassword.length < 6) return c.json({ error: 'New password must be at least 6 characters' }, 400);
+  const user = await checkCurrentPassword(c.get('userId'), String(body.currentPassword ?? ''));
+  if (!user) return c.json({ error: 'Current password is wrong' }, 403);
+
+  await query('UPDATE users SET password_hash = $1 WHERE id = $2', [await Bun.password.hash(newPassword), user.id]);
+  return c.json({ ok: true });
 });
