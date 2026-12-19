@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { query } from './db.ts';
 import { requireAuth } from './auth.ts';
 import { readJson, type AppEnv } from './env.ts';
+import { deleteScreenshot, isGenuineUpload, screenshotUrl, signUpload, thumbUrl } from './cloudinary.ts';
 
 export const SLOTS = ['Morning', 'Evening', 'Other'] as const;
 export const RIDES = ['Auto', 'Cab', 'Bike'] as const;
@@ -20,21 +21,44 @@ interface RideInput {
   note: string;
 }
 
-export interface Ride extends RideInput {
+interface RideRow extends RideInput {
   id: number;
-  hasShot: boolean;
+  screenshotId: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-type ShotChange = { keep: true } | { data: Buffer | null } | { error: string };
+// What the API returns: signed Cloudinary links instead of the stored id
+export interface Ride extends RideInput {
+  id: number;
+  hasShot: boolean;
+  screenshotUrl: string | null;
+  thumbUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
-const MAX_SHOT_BYTES = 2 * 1024 * 1024; // 2 MB after compression is plenty
-const COLS = `id, date, slot, ride, app, amount, note,
-  (screenshot IS NOT NULL) AS "hasShot", created_at AS "createdAt", updated_at AS "updatedAt"`;
+interface CloudinaryUpload {
+  publicId: string;
+  version: number;
+  signature: string;
+}
+
+// screenshot in the body: omitted = keep, null = remove, Cloudinary upload result = new image
+type ShotChange = { keep: true } | { set: string | null } | { error: string };
+
+const COLS = `id, date, slot, ride, app, amount, note, screenshot_id AS "screenshotId",
+  created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
 const parseId = (v: string) => (/^\d+$/.test(v) ? Number(v) : null);
+
+const toRide = ({ screenshotId, ...r }: RideRow): Ride => ({
+  ...r,
+  hasShot: !!screenshotId,
+  screenshotUrl: screenshotId ? screenshotUrl(screenshotId) : null,
+  thumbUrl: screenshotId ? thumbUrl(screenshotId) : null,
+});
 
 // Validates the request body
 function parseRide(body: Record<string, unknown>): { ride: RideInput } | { error: string } {
@@ -57,19 +81,22 @@ function parseRide(body: Record<string, unknown>): { ride: RideInput } | { error
   };
 }
 
-// screenshot: undefined = keep, null = remove, "data:image/...;base64,..." = new image
-function parseShot(value: unknown): ShotChange {
+function parseShot(value: unknown, userId: number): ShotChange {
   if (value === undefined) return { keep: true };
-  if (value === null) return { data: null };
-  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(value));
-  if (!m) return { error: 'Screenshot must be an image' };
-  const data = Buffer.from(m[2]!, 'base64');
-  if (data.length > MAX_SHOT_BYTES) return { error: 'Screenshot is too large' };
-  return { data };
+  if (value === null) return { set: null };
+  const v = value as Partial<CloudinaryUpload>;
+  const upload = { publicId: String(v.publicId ?? ''), version: Number(v.version), signature: String(v.signature ?? '') };
+  if (!upload.publicId || !Number.isInteger(upload.version) || !isGenuineUpload(userId, upload)) {
+    return { error: 'Screenshot upload could not be verified, please attach it again' };
+  }
+  return { set: upload.publicId };
 }
 
 export const rides = new Hono<AppEnv>();
 rides.use('*', requireAuth);
+
+// POST /api/rides/upload-signature → lets the browser upload one screenshot straight to Cloudinary
+rides.post('/upload-signature', (c) => c.json(signUpload(c.get('userId'))));
 
 // GET /api/rides?month=2026-12  (or ?recent=50 for the latest entries, used for suggestions)
 rides.get('/', async (c) => {
@@ -77,79 +104,83 @@ rides.get('/', async (c) => {
   const recent = c.req.query('recent');
   if (recent) {
     const limit = Math.min(Number(recent) || 50, 200);
-    const { rows } = await query<Ride>(
+    const { rows } = await query<RideRow>(
       `SELECT ${COLS} FROM rides WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
       [userId, limit]
     );
-    return c.json(rows);
+    return c.json(rows.map(toRide));
   }
   const month = c.req.query('month') ?? '';
   if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'month must look like 2026-12' }, 400);
-  const { rows } = await query<Ride>(
+  const { rows } = await query<RideRow>(
     `SELECT ${COLS} FROM rides
      WHERE user_id = $1 AND date >= $2::date AND date < ($2::date + INTERVAL '1 month')
      ORDER BY date DESC, created_at DESC`,
     [userId, `${month}-01`]
   );
-  return c.json(rows);
+  return c.json(rows.map(toRide));
 });
 
 rides.post('/', async (c) => {
+  const userId = c.get('userId');
   const body = await readJson(c);
   const parsed = parseRide(body);
-  const shot = parseShot(body.screenshot ?? null);
+  const shot = parseShot(body.screenshot ?? null, userId);
   if ('error' in parsed) return c.json({ error: parsed.error }, 400);
   if ('error' in shot) return c.json({ error: shot.error }, 400);
   const { ride } = parsed;
-  const { rows } = await query<Ride>(
-    `INSERT INTO rides (user_id, date, slot, ride, app, amount, note, screenshot)
+  const { rows } = await query<RideRow>(
+    `INSERT INTO rides (user_id, date, slot, ride, app, amount, note, screenshot_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLS}`,
-    [c.get('userId'), ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, 'data' in shot ? shot.data : null]
+    [userId, ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, 'set' in shot ? shot.set : null]
   );
-  return c.json(rows[0], 201);
+  return c.json(toRide(rows[0]!), 201);
 });
 
 rides.put('/:id', async (c) => {
+  const userId = c.get('userId');
   const id = parseId(c.req.param('id'));
   if (id === null) return c.json({ error: 'Invalid id' }, 400);
   const body = await readJson(c);
   const parsed = parseRide(body);
-  const shot = parseShot(body.screenshot);
+  const shot = parseShot(body.screenshot, userId);
   if ('error' in parsed) return c.json({ error: parsed.error }, 400);
   if ('error' in shot) return c.json({ error: shot.error }, 400);
+
+  const before = await query<{ screenshotId: string | null }>(
+    'SELECT screenshot_id AS "screenshotId" FROM rides WHERE id = $1 AND user_id = $2',
+    [id, userId]
+  );
+  if (!before.rows[0]) return c.json({ error: 'Ride not found' }, 404);
+
   const { ride } = parsed;
-  const params: unknown[] = [ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, id, c.get('userId')];
+  const params: unknown[] = [ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, id, userId];
   let shotSql = '';
-  if ('data' in shot) {
-    params.push(shot.data);
-    shotSql = `, screenshot = $${params.length}`;
+  if ('set' in shot) {
+    params.push(shot.set);
+    shotSql = `, screenshot_id = $${params.length}`;
   }
-  const { rows } = await query<Ride>(
+  const { rows } = await query<RideRow>(
     `UPDATE rides SET date = $1, slot = $2, ride = $3, app = $4, amount = $5, note = $6, updated_at = now()${shotSql}
      WHERE id = $7 AND user_id = $8 RETURNING ${COLS}`,
     params
   );
   if (!rows[0]) return c.json({ error: 'Ride not found' }, 404);
-  return c.json(rows[0]);
+
+  // Replaced or removed → delete the old image from Cloudinary
+  const oldShot = before.rows[0].screenshotId;
+  if ('set' in shot && oldShot && oldShot !== shot.set) await deleteScreenshot(oldShot);
+  return c.json(toRide(rows[0]));
 });
 
 rides.delete('/:id', async (c) => {
   const id = parseId(c.req.param('id'));
   if (id === null) return c.json({ error: 'Invalid id' }, 400);
-  const { rowCount } = await query('DELETE FROM rides WHERE id = $1 AND user_id = $2', [id, c.get('userId')]);
-  if (!rowCount) return c.json({ error: 'Ride not found' }, 404);
-  return c.body(null, 204);
-});
-
-rides.get('/:id/screenshot', async (c) => {
-  const id = parseId(c.req.param('id'));
-  if (id === null) return c.json({ error: 'Invalid id' }, 400);
-  const { rows } = await query<{ screenshot: Buffer | null }>(
-    'SELECT screenshot FROM rides WHERE id = $1 AND user_id = $2',
+  const { rows } = await query<{ screenshotId: string | null }>(
+    'DELETE FROM rides WHERE id = $1 AND user_id = $2 RETURNING screenshot_id AS "screenshotId"',
     [id, c.get('userId')]
   );
-  const data = rows[0]?.screenshot;
-  if (!data) return c.json({ error: 'No screenshot' }, 404);
-  const type = data[0] === 0x89 ? 'image/png' : data[0] === 0x52 ? 'image/webp' : 'image/jpeg';
-  return c.body(new Uint8Array(data), 200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
+  if (!rows[0]) return c.json({ error: 'Ride not found' }, 404);
+  await deleteScreenshot(rows[0].screenshotId);
+  return c.body(null, 204);
 });

@@ -38,10 +38,13 @@ export async function migrate(): Promise<void> {
       app         TEXT NOT NULL,
       amount      NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
       note        TEXT NOT NULL DEFAULT '',
-      screenshot  BYTEA,
+      screenshot  BYTEA, -- old versions stored images here; now moved to Cloudinary on startup
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    -- Cloudinary public_id of the payment screenshot
+    ALTER TABLE rides ADD COLUMN IF NOT EXISTS screenshot_id TEXT;
 
     CREATE INDEX IF NOT EXISTS rides_user_date ON rides (user_id, date);
   `);
