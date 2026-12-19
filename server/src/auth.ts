@@ -1,16 +1,9 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
-import jwt from 'jsonwebtoken';
-import { rateLimit } from 'express-rate-limit';
+import { Hono } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { sign, verify } from 'hono/jwt';
 import { query } from './db.ts';
-
-// req.userId is set by requireAuth on protected routes
-declare global {
-  namespace Express {
-    interface Request {
-      userId?: number;
-    }
-  }
-}
+import { readJson, type AppEnv } from './env.ts';
+import { rateLimit } from './rateLimit.ts';
 
 interface UserRow {
   id: number;
@@ -27,48 +20,45 @@ if (SECRET.length < 16) {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const sign = (user: PublicUser) => jwt.sign({ sub: String(user.id) }, SECRET, { expiresIn: '30d' });
+const TOKEN_DAYS = 30;
+
+const signToken = (user: PublicUser) =>
+  sign({ sub: String(user.id), exp: Math.floor(Date.now() / 1000) + TOKEN_DAYS * 24 * 60 * 60 }, SECRET, 'HS256');
 const publicUser = (u: PublicUser): PublicUser => ({ id: u.id, name: u.name, email: u.email });
 
 // Protects routes: expects "Authorization: Bearer <token>"
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const [type, token] = (req.headers.authorization ?? '').split(' ');
-  if (type !== 'Bearer' || !token) return void res.status(401).json({ error: 'Please log in' });
+export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  const [type, token] = (c.req.header('authorization') ?? '').split(' ');
+  if (type !== 'Bearer' || !token) return c.json({ error: 'Please log in' }, 401);
   try {
-    const payload = jwt.verify(token, SECRET);
-    const id = typeof payload === 'object' ? Number(payload.sub) : NaN;
+    const payload = await verify(token, SECRET, 'HS256'); // also checks expiry
+    const id = Number(payload.sub);
     if (!Number.isInteger(id)) throw new Error('bad token');
-    req.userId = id;
-    next();
+    c.set('userId', id);
   } catch {
-    res.status(401).json({ error: 'Session expired, please log in again' });
+    return c.json({ error: 'Session expired, please log in again' }, 401);
   }
-}
+  await next();
+});
 
-export const authRouter = Router();
+export const auth = new Hono<AppEnv>();
 
 // Slow down password guessing: 20 attempts per 15 minutes per IP
-authRouter.use(
-  ['/login', '/register'],
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 20,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many attempts, try again later' },
-  })
-);
+const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 });
+auth.use('/login', limiter);
+auth.use('/register', limiter);
 
-authRouter.post('/register', async (req, res) => {
-  const name = String(req.body?.name ?? '').trim().slice(0, 60);
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
-  const password = String(req.body?.password ?? '');
+auth.post('/register', async (c) => {
+  const body = await readJson(c);
+  const name = String(body.name ?? '').trim().slice(0, 60);
+  const email = String(body.email ?? '').trim().toLowerCase();
+  const password = String(body.password ?? '');
 
-  if (!EMAIL_RE.test(email)) return void res.status(400).json({ error: 'Enter a valid email' });
-  if (password.length < 6) return void res.status(400).json({ error: 'Password must be at least 6 characters' });
+  if (!EMAIL_RE.test(email)) return c.json({ error: 'Enter a valid email' }, 400);
+  if (password.length < 6) return c.json({ error: 'Password must be at least 6 characters' }, 400);
 
   const exists = await query('SELECT 1 FROM users WHERE email = $1', [email]);
-  if (exists.rowCount) return void res.status(409).json({ error: 'An account with this email already exists' });
+  if (exists.rowCount) return c.json({ error: 'An account with this email already exists' }, 409);
 
   // Bun's built-in hashing (argon2id); no bcrypt package needed
   const hash = await Bun.password.hash(password);
@@ -77,22 +67,23 @@ authRouter.post('/register', async (req, res) => {
     [name, email, hash]
   );
   const user = rows[0]!;
-  res.status(201).json({ token: sign(user), user: publicUser(user) });
+  return c.json({ token: await signToken(user), user: publicUser(user) }, 201);
 });
 
-authRouter.post('/login', async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
-  const password = String(req.body?.password ?? '');
+auth.post('/login', async (c) => {
+  const body = await readJson(c);
+  const email = String(body.email ?? '').trim().toLowerCase();
+  const password = String(body.password ?? '');
   const { rows } = await query<UserRow>('SELECT * FROM users WHERE email = $1', [email]);
   const user = rows[0];
   if (!user || !(await Bun.password.verify(password, user.password_hash))) {
-    return void res.status(401).json({ error: 'Wrong email or password' });
+    return c.json({ error: 'Wrong email or password' }, 401);
   }
-  res.json({ token: sign(user), user: publicUser(user) });
+  return c.json({ token: await signToken(user), user: publicUser(user) });
 });
 
-authRouter.get('/me', requireAuth, async (req, res) => {
-  const { rows } = await query<PublicUser>('SELECT id, name, email FROM users WHERE id = $1', [req.userId]);
-  if (!rows[0]) return void res.status(401).json({ error: 'Account not found' });
-  res.json({ user: rows[0] });
+auth.get('/me', requireAuth, async (c) => {
+  const { rows } = await query<PublicUser>('SELECT id, name, email FROM users WHERE id = $1', [c.get('userId')]);
+  if (!rows[0]) return c.json({ error: 'Account not found' }, 401);
+  return c.json({ user: rows[0] });
 });
