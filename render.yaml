@@ -1,20 +1,18 @@
 # Render Blueprint for the API. In Render: New → Blueprint → pick this repo.
-# Render's native runtime includes Bun when server/bun.lock is present.
+# Builds server/Dockerfile (Hono on Bun). Only changes under server/ trigger a redeploy.
 services:
   - type: web
     name: ride-expenses-api
-    runtime: node
+    runtime: docker
     rootDir: server
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: free
-    buildCommand: bun install --frozen-lockfile
-    startCommand: bun run start
     healthCheckPath: /api/health
     envVars:
-      - key: BUN_VERSION
-        value: 1.3.14
       - key: DATABASE_URL
         sync: false # paste your Neon connection string
-      - key: JWT_SECRET
-        generateValue: true
       - key: CLOUDINARY_URL
         sync: false # cloudinary://API_KEY:API_SECRET@CLOUD_NAME from the Cloudinary dashboard
+      - key: JWT_SECRET
+        generateValue: true
