@@ -1,4 +1,4 @@
-import type { Ride } from './types';
+import type { CloudinaryUpload } from './types';
 
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
@@ -41,25 +41,41 @@ export async function api<T>(path: string, { method = 'GET', body }: RequestOpti
   return data as T;
 }
 
-// Screenshots need the auth header, so fetch them as blobs and hand back object URLs
-const shotCache = new Map<string, Promise<string>>();
-export function shotUrl(ride: Pick<Ride, 'id' | 'updatedAt'>): Promise<string> {
-  const key = `${ride.id}:${ride.updatedAt}`;
-  let p = shotCache.get(key);
-  if (!p) {
-    p = fetch(`${BASE}/api/rides/${ride.id}/screenshot?v=${encodeURIComponent(ride.updatedAt)}`, { headers: authHeader() })
-      .then((r) => {
-        if (!r.ok) throw new Error('Screenshot not found');
-        return r.blob();
-      })
-      .then((b) => URL.createObjectURL(b));
-    p.catch(() => shotCache.delete(key));
-    shotCache.set(key, p);
-  }
-  return p;
+interface UploadSignature {
+  cloudName: string;
+  apiKey: string;
+  folder: string;
+  type: string;
+  timestamp: number;
+  signature: string;
 }
 
-export function clearShots() {
-  shotCache.forEach((p) => p.then(URL.revokeObjectURL, () => {}));
-  shotCache.clear();
+// Uploads a screenshot (data URL) straight from the browser to Cloudinary.
+// The API signs the upload first, so only logged-in users can upload, and only into their own private folder.
+export async function uploadScreenshot(dataUrl: string): Promise<CloudinaryUpload> {
+  const sig = await api<UploadSignature>('/rides/upload-signature', { method: 'POST' });
+  const form = new FormData();
+  form.append('file', dataUrl);
+  form.append('api_key', sig.apiKey);
+  form.append('timestamp', String(sig.timestamp));
+  form.append('signature', sig.signature);
+  form.append('folder', sig.folder);
+  form.append('type', sig.type);
+
+  let res: Response;
+  try {
+    res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, { method: 'POST', body: form });
+  } catch {
+    throw new Error('Could not upload the screenshot. Check your internet and try again.');
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    public_id?: string;
+    version?: number;
+    signature?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.public_id || data.version === undefined || !data.signature) {
+    throw new Error(`Screenshot upload failed${data.error?.message ? `: ${data.error.message}` : ''}`);
+  }
+  return { publicId: data.public_id, version: data.version, signature: data.signature };
 }

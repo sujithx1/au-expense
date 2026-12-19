@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api } from './api';
-import { APPS, RIDES, SLOTS, compressImage, inr, useShot, ymd } from './utils';
+import { api, uploadScreenshot } from './api';
+import { APPS, RIDES, SLOTS, compressImage, inr, ymd } from './utils';
 import type { AppName, Ride, RideInput, RideType, Slot } from './types';
 import Modal from './Modal';
 
@@ -38,8 +38,9 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
   );
   const [shot, setShot] = useState<string | null | undefined>(undefined); // undefined = unchanged, null = removed
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(''); // e.g. "Uploading screenshot…"
   const [processing, setProcessing] = useState(false);
-  const existingShot = useShot(ride);
+  const existingShot = ride?.screenshotUrl ?? null;
   const amountRef = useRef<HTMLInputElement>(null);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -81,9 +82,16 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
       return notify('Enter the amount');
     }
     const body: RideInput = { ...form, amount, note: form.note.trim() };
-    if (shot !== undefined) body.screenshot = shot;
     setBusy(true);
     try {
+      // A new screenshot goes straight to Cloudinary; the API only gets its id
+      if (shot) {
+        setStatus('Uploading screenshot…');
+        body.screenshot = await uploadScreenshot(shot);
+      } else if (shot === null) {
+        body.screenshot = null;
+      }
+      setStatus('Saving…');
       const saved = ride
         ? await api<Ride>(`/rides/${ride.id}`, { method: 'PUT', body })
         : await api<Ride>('/rides', { method: 'POST', body });
@@ -92,6 +100,7 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
     } catch (err) {
       notify((err as Error).message);
       setBusy(false);
+      setStatus('');
     }
   }
 
@@ -145,7 +154,7 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
                 <input type="file" accept="image/*" hidden onChange={pickFile} />
                 {preview
                   ? <img src={preview} alt="Screenshot preview" />
-                  : <span>{processing ? 'Processing…' : ride?.hasShot && shot === undefined ? 'Loading…' : 'Tap to attach screenshot'}</span>}
+                  : <span>{processing ? 'Processing…' : 'Tap to attach screenshot'}</span>}
               </label>
               {preview && <button type="button" className="link danger" onClick={() => setShot(null)}>Remove screenshot</button>}
             </div>
@@ -159,7 +168,7 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
 
           <div className="sheet-foot">
             {ride && <button type="button" className="btn danger" disabled={busy} onClick={() => remove(close)}>Delete</button>}
-            <button type="submit" className="btn primary" disabled={busy || processing}>{busy ? 'Saving…' : 'Save'}</button>
+            <button type="submit" className="btn primary" disabled={busy || processing}>{busy ? status || 'Saving…' : 'Save'}</button>
           </div>
         </form>
       )}

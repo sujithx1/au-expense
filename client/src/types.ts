@@ -27,11 +27,20 @@ export interface Ride {
   amount: number;
   note: string;
   hasShot: boolean;
+  screenshotUrl: string | null; // signed Cloudinary link
+  thumbUrl: string | null; // small signed Cloudinary thumbnail
   createdAt: string;
   updatedAt: string;
 }
 
-// What the form sends. screenshot: omitted = keep, null = remove, data URL = new image
+// Result of a direct browser → Cloudinary upload, checked by the API before it is saved
+export interface CloudinaryUpload {
+  publicId: string;
+  version: number;
+  signature: string;
+}
+
+// What the form sends. screenshot: omitted = keep, null = remove, upload result = new image
 export interface RideInput {
   date: string;
   slot: Slot;
@@ -39,5 +48,5 @@ export interface RideInput {
   app: AppName;
   amount: number;
   note: string;
-  screenshot?: string | null;
+  screenshot?: CloudinaryUpload | null;
 }
