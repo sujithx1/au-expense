@@ -1,4 +1,4 @@
 # Used when the Netlify site's base directory is "client"
 [build]
-  command = "npm run build"
+  command = "bun install --frozen-lockfile && bun run build"
   publish = "dist"
