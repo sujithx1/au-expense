@@ -14,7 +14,5 @@ services:
         value: 1.3.14
       - key: DATABASE_URL
         sync: false # paste your Neon connection string
-      - key: CLIENT_URL
-        sync: false # your Vercel/Netlify URL, e.g. https://ride-expenses.vercel.app
       - key: JWT_SECRET
         generateValue: true

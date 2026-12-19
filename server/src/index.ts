@@ -8,9 +8,9 @@ import { ridesRouter } from './rides.ts';
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
 
-// Only the frontend URL(s) in CLIENT_URL may call the API, e.g. "https://rides.vercel.app,http://localhost:5173"
-const allowed = (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((s) => s.trim().replace(/\/$/, ''));
-app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowed.includes(origin)) }));
+// Accept requests from any origin (Access-Control-Allow-Origin: *).
+// Safe here because login uses a Bearer token, not cookies, so other sites can't act as a logged-in user.
+app.use(cors());
 app.use(express.json({ limit: '4mb' })); // screenshots arrive as base64 in JSON
 app.set('trust proxy', 1); // Render sits behind a proxy (needed for rate limiting)
 
