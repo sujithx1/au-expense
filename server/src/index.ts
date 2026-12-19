@@ -1,44 +1,39 @@
-// Bun runs TypeScript directly and loads .env automatically
-import express, { type NextFunction, type Request, type Response } from 'express';
-import cors from 'cors';
+// Hono API running on Bun. Bun runs TypeScript directly and loads .env automatically.
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { migrate, query } from './db.ts';
-import { authRouter } from './auth.ts';
-import { ridesRouter } from './rides.ts';
+import { auth } from './auth.ts';
+import { rides } from './rides.ts';
+import type { AppEnv } from './env.ts';
 
-const app = express();
-const PORT = Number(process.env.PORT) || 4000;
+const app = new Hono<AppEnv>().basePath('/api');
 
 // Accept requests from any origin (Access-Control-Allow-Origin: *).
 // Safe here because login uses a Bearer token, not cookies, so other sites can't act as a logged-in user.
-app.use(cors());
-app.use(express.json({ limit: '4mb' })); // screenshots arrive as base64 in JSON
-app.set('trust proxy', 1); // Render sits behind a proxy (needed for rate limiting)
+app.use('*', cors());
 
-app.get('/api/health', async (_req, res) => {
+// Screenshots arrive as base64 in JSON, so allow up to 4 MB
+app.use('*', bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json({ error: 'Upload is too large' }, 413) }));
+
+app.get('/health', async (c) => {
   await query('SELECT 1');
-  res.json({ ok: true });
+  return c.json({ ok: true });
 });
 
-app.use('/api/auth', authRouter);
-app.use('/api/rides', ridesRouter);
+app.route('/auth', auth);
+app.route('/rides', rides);
 
-app.use((_req, res) => {
-  res.status(404).json({ error: 'Not found' });
-});
-
-interface HttpError extends Error {
-  type?: string;
-  code?: string;
-}
-
-// Express 5 passes errors from async routes here
-app.use((err: HttpError, _req: Request, res: Response, _next: NextFunction) => {
-  if (err.type === 'entity.too.large') return void res.status(413).json({ error: 'Upload is too large' });
-  if (err.type === 'entity.parse.failed') return void res.status(400).json({ error: 'Invalid JSON' });
-  if (err.code === '22P02') return void res.status(400).json({ error: 'Invalid id' }); // bad integer in URL
+app.notFound((c) => c.json({ error: 'Not found' }, 404));
+app.onError((err, c) => {
   console.error(err);
-  res.status(500).json({ error: 'Something went wrong' });
+  return c.json({ error: 'Something went wrong' }, 500);
 });
 
 await migrate();
-app.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`));
+
+const port = Number(process.env.PORT) || 4000;
+console.log(`API running on http://localhost:${port}`);
+
+// Bun serves the default export
+export default { port, fetch: app.fetch };
