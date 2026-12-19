@@ -8,8 +8,7 @@ export type AppName = (typeof APPS)[number];
 
 export interface User {
   id: number;
-  name: string;
-  email: string;
+  username: string;
 }
 
 export interface AuthResponse {

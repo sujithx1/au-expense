@@ -104,7 +104,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
           </div>
           <div className="actions">
             <button className="btn" onClick={exportCsv}>Export CSV</button>
-            <button className="btn" onClick={onLogout} title={user.email}>Log out</button>
+            <button className="btn" onClick={onLogout} title={`Logged in as ${user.username}`}>Log out</button>
           </div>
         </section>
 

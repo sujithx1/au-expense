@@ -5,14 +5,13 @@ import type { AuthResponse } from './types';
 
 type Mode = 'login' | 'signup';
 interface AuthForm {
-  name: string;
-  email: string;
+  username: string;
   password: string;
 }
 
 export default function AuthPage({ onAuth }: { onAuth: (res: AuthResponse) => void }) {
   const [mode, setMode] = useState<Mode>('login');
-  const [form, setForm] = useState<AuthForm>({ name: '', email: '', password: '' });
+  const [form, setForm] = useState<AuthForm>({ username: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const slow = useSlow(busy);
@@ -30,7 +29,7 @@ export default function AuthPage({ onAuth }: { onAuth: (res: AuthResponse) => vo
     setError('');
     setBusy(true);
     try {
-      const body = isSignup ? form : { email: form.email, password: form.password };
+      const body = { username: form.username.trim(), password: form.password };
       onAuth(await api<AuthResponse>(isSignup ? '/auth/register' : '/auth/login', { method: 'POST', body }));
     } catch (err) {
       setError((err as Error).message);
@@ -50,14 +49,11 @@ export default function AuthPage({ onAuth }: { onAuth: (res: AuthResponse) => vo
         </div>
 
         <form onSubmit={submit}>
-          {isSignup && (
-            <label className="field"><span>Name</span>
-              <input value={form.name} onChange={set('name')} autoComplete="name" />
-            </label>
-          )}
-          <label className="field"><span>Email</span>
-            <input type="email" value={form.email} onChange={set('email')} autoComplete="email" required />
+          <label className="field"><span>Username</span>
+            <input value={form.username} onChange={set('username')} required minLength={3} maxLength={30}
+              pattern="[A-Za-z0-9._\-]+" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </label>
+          {isSignup && <p className="muted small hint">3–30 characters: letters, numbers, . _ or -</p>}
           <label className="field"><span>Password</span>
             <input type="password" value={form.password} onChange={set('password')} minLength={6} required
               autoComplete={isSignup ? 'new-password' : 'current-password'} />

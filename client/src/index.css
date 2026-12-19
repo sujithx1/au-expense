@@ -212,6 +212,7 @@ dialog.sheet form { display: flex; flex-direction: column; min-height: 0; flex: 
 .auth-card > p { margin: 6px 0 20px; }
 .auth-tabs { margin-bottom: 18px; }
 .auth-tabs button { flex: 1; padding: 8px 12px; font-size: 14px; }
+.auth .hint { margin: -8px 0 14px; }
 
 /* Loading */
 .center-screen { min-height: 100vh; margin-bottom: -96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
