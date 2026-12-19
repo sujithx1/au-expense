@@ -13,17 +13,17 @@ Log every auto / cab ride (Rapido, Uber, Ola…) with the date, amount and payme
 
 | Part | Tech | Deploy to |
 |---|---|---|
-| Frontend (`client/`) | React + Vite, run with Bun | Vercel or Netlify |
-| Backend (`server/`) | Bun + Express, JWT login, argon2id hashing (built into Bun) | Render |
+| Frontend (`client/`) | React + Vite + TypeScript, run with Bun | Vercel or Netlify |
+| Backend (`server/`) | Bun + Express + TypeScript, JWT login, argon2id hashing (built into Bun) | Render |
 | Database | PostgreSQL | Neon (free) |
 
-Bun is the runtime and package manager for both parts (`bun install`, `bun run …`).
+Everything is written in TypeScript. Bun is the runtime and package manager for both parts (`bun install`, `bun run …`) and runs the backend `.ts` files directly, so there is no compile step. Run `bun run typecheck` in either folder to check types; the frontend build also type-checks first.
 
 Screenshots are stored in Postgres (`BYTEA`), so there is no extra file-storage service to set up.
 
 ```
-client/   React app (src/App.jsx, Dashboard.jsx, RideForm.jsx, api.js …)
-server/   Express API (src/index.js, auth.js, rides.js, db.js)
+client/   React app (src/App.tsx, Dashboard.tsx, RideForm.tsx, api.ts, types.ts …)
+server/   Express API (src/index.ts, auth.ts, rides.ts, db.ts)
 render.yaml          Render blueprint for the API
 client/netlify.toml  Netlify build settings
 ```

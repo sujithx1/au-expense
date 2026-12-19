@@ -1,26 +1,39 @@
-import { useState } from 'react';
-import { api } from './api.js';
-import { useSlow } from './utils.js';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { api } from './api';
+import { useSlow } from './utils';
+import type { AuthResponse } from './types';
 
-export default function AuthPage({ onAuth }) {
-  const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+type Mode = 'login' | 'signup';
+interface AuthForm {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export default function AuthPage({ onAuth }: { onAuth: (res: AuthResponse) => void }) {
+  const [mode, setMode] = useState<Mode>('login');
+  const [form, setForm] = useState<AuthForm>({ name: '', email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const slow = useSlow(busy);
   const isSignup = mode === 'signup';
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: keyof AuthForm) => (e: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
-  async function submit(e) {
+  const switchTo = (m: Mode) => {
+    setMode(m);
+    setError('');
+  };
+
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setError('');
     setBusy(true);
     try {
       const body = isSignup ? form : { email: form.email, password: form.password };
-      onAuth(await api(isSignup ? '/auth/register' : '/auth/login', { method: 'POST', body }));
+      onAuth(await api<AuthResponse>(isSignup ? '/auth/register' : '/auth/login', { method: 'POST', body }));
     } catch (err) {
-      setError(err.message);
+      setError((err as Error).message);
       setBusy(false);
     }
   }
@@ -32,8 +45,8 @@ export default function AuthPage({ onAuth }) {
         <p className="muted">Log every auto and cab ride with its payment screenshot.</p>
 
         <div className="seg auth-tabs">
-          <button type="button" aria-pressed={!isSignup} onClick={() => { setMode('login'); setError(''); }}>Log in</button>
-          <button type="button" aria-pressed={isSignup} onClick={() => { setMode('signup'); setError(''); }}>Sign up</button>
+          <button type="button" aria-pressed={!isSignup} onClick={() => switchTo('login')}>Log in</button>
+          <button type="button" aria-pressed={isSignup} onClick={() => switchTo('signup')}>Sign up</button>
         </div>
 
         <form onSubmit={submit}>

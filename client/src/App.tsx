@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { api, clearShots, getToken, setToken, setUnauthorizedHandler } from './api.js';
-import { useSlow } from './utils.js';
-import AuthPage from './AuthPage.jsx';
-import Dashboard from './Dashboard.jsx';
+import { api, clearShots, getToken, setToken, setUnauthorizedHandler } from './api';
+import { useSlow } from './utils';
+import type { AuthResponse, User } from './types';
+import AuthPage from './AuthPage';
+import Dashboard from './Dashboard';
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(!!getToken());
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(() => !!getToken());
   const [error, setError] = useState('');
   const slow = useSlow(checking);
 
@@ -19,9 +20,11 @@ export default function App() {
   const checkSession = () => {
     setError('');
     setChecking(true);
-    api('/auth/me')
+    api<{ user: User }>('/auth/me')
       .then((d) => setUser(d.user))
-      .catch((e) => getToken() && setError(e.message))
+      .catch((e: Error) => {
+        if (getToken()) setError(e.message);
+      })
       .finally(() => setChecking(false));
   };
 
@@ -51,7 +54,7 @@ export default function App() {
   if (!user) {
     return (
       <AuthPage
-        onAuth={({ token, user }) => {
+        onAuth={({ token, user }: AuthResponse) => {
           setToken(token);
           setUser(user);
         }}
