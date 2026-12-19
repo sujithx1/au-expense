@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { shotUrl } from './api';
 import type { Ride } from './types';
 
 export { APPS, RIDES, SLOTS } from './types';
@@ -79,26 +78,6 @@ export function useIsDesktop(): boolean {
     return () => m.removeEventListener('change', on);
   }, []);
   return desktop;
-}
-
-// Loads a ride's screenshot as an object URL (null while loading / if none)
-export function useShot(ride: Ride | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!ride?.hasShot) {
-      setUrl(null);
-      return;
-    }
-    let alive = true;
-    shotUrl(ride).then(
-      (u) => alive && setUrl(u),
-      () => alive && setUrl(null)
-    );
-    return () => {
-      alive = false;
-    };
-  }, [ride?.id, ride?.updatedAt, ride?.hasShot]);
-  return url;
 }
 
 // Becomes true if `busy` stays true for a few seconds (free servers can take ~1 min to wake up)

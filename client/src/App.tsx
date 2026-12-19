@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, clearShots, getToken, setToken, setUnauthorizedHandler } from './api';
+import { api, getToken, setToken, setUnauthorizedHandler } from './api';
 import { useSlow } from './utils';
 import type { AuthResponse, User } from './types';
 import AuthPage from './AuthPage';
@@ -13,7 +13,6 @@ export default function App() {
 
   const logout = () => {
     setToken(null);
-    clearShots();
     setUser(null);
   };
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { download, fmtDay, fmtMonth, inr, shiftMonth, sum, thisMonth, toCSV, useIsDesktop, useShot, useSlow } from './utils';
+import { download, fmtDay, fmtMonth, inr, shiftMonth, sum, thisMonth, toCSV, useIsDesktop, useSlow } from './utils';
 import type { Ride, Slot, User } from './types';
 import RideForm from './RideForm';
 import Modal from './Modal';
@@ -211,22 +211,24 @@ function RideTable({ rides, onEdit, onView }: { rides: Ride[] } & RideActions) {
 }
 
 function Thumb({ ride, onClick }: { ride: Ride; onClick: () => void }) {
-  const url = useShot(ride);
   return (
     <button className="thumb" onClick={onClick} aria-label="View screenshot">
-      {url && <img src={url} alt="" />}
+      {ride.thumbUrl && <img src={ride.thumbUrl} alt="" loading="lazy" />}
     </button>
   );
 }
 
 function Viewer({ ride, onClose }: { ride: Ride; onClose: () => void }) {
-  const url = useShot(ride);
+  const [loaded, setLoaded] = useState(false);
   return (
     <Modal className="viewer" onClose={onClose}>
       {(close) => (
         <>
           <button type="button" className="icon-btn" onClick={close} aria-label="Close">✕</button>
-          {url ? <img src={url} alt="Payment screenshot" /> : <div className="spinner light" />}
+          {!loaded && <div className="spinner light" />}
+          {ride.screenshotUrl && (
+            <img src={ride.screenshotUrl} alt="Payment screenshot" onLoad={() => setLoaded(true)} hidden={!loaded} />
+          )}
         </>
       )}
     </Modal>
