@@ -61,5 +61,5 @@ export default function App() {
     );
   }
 
-  return <Dashboard user={user} onLogout={logout} />;
+  return <Dashboard user={user} onUserChange={setUser} onLogout={logout} />;
 }

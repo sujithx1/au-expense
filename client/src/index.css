@@ -194,6 +194,7 @@ dialog.sheet form { display: flex; flex-direction: column; min-height: 0; flex: 
 }
 .shot-drop img { max-width: 100%; max-height: 260px; display: block; }
 .warn { background: var(--morning); color: var(--morning-ink); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 0; }
+.success { background: #ecf7ee; color: #1e6b34; padding: 8px 12px; border-radius: 8px; font-size: 14px; margin: 0 0 12px; }
 .error { background: #fdf3f2; color: var(--danger); padding: 8px 12px; border-radius: 8px; font-size: 14px; margin: 0 0 12px; }
 
 .viewer { background: transparent; width: auto; max-width: 96vw; max-height: 96vh; overflow: visible; }
@@ -213,6 +214,13 @@ dialog.sheet form { display: flex; flex-direction: column; min-height: 0; flex: 
 .auth-tabs { margin-bottom: 18px; }
 .auth-tabs button { flex: 1; padding: 8px 12px; font-size: 14px; }
 .auth .hint { margin: -8px 0 14px; }
+
+/* Account */
+.account-btn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.account-who { margin: 0 0 16px; }
+.account-section { padding: 16px 0; border-top: 1px solid var(--line); }
+.account-section h3 { font-size: 15px; margin: 0 0 12px; }
+.account-section .btn.primary { height: 42px; padding: 0 18px; }
 
 /* Loading */
 .center-screen { min-height: 100vh; margin-bottom: -96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }

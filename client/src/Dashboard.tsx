@@ -4,6 +4,7 @@ import { download, fmtDay, fmtMonth, inr, shiftMonth, sum, thisMonth, toCSV, use
 import type { Ride, Slot, User } from './types';
 import RideForm from './RideForm';
 import Modal from './Modal';
+import Account from './Account';
 
 type Filter = 'all' | 'Morning' | 'Evening' | 'noproof';
 const FILTERS: [Filter, string][] = [
@@ -18,7 +19,13 @@ interface RideActions {
   onView: (ride: Ride) => void;
 }
 
-export default function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
+interface DashboardProps {
+  user: User;
+  onUserChange: (user: User) => void;
+  onLogout: () => void;
+}
+
+export default function Dashboard({ user, onUserChange, onLogout }: DashboardProps) {
   const [month, setMonth] = useState(thisMonth);
   const [filter, setFilter] = useState<Filter>('all');
   const [rides, setRides] = useState<Ride[]>([]);
@@ -27,6 +34,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Ride | null | undefined>(undefined); // undefined = closed, null = new ride
   const [viewing, setViewing] = useState<Ride | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [toast, setToast] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isDesktop = useIsDesktop();
@@ -104,7 +112,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
           </div>
           <div className="actions">
             <button className="btn" onClick={exportCsv}>Export CSV</button>
-            <button className="btn" onClick={onLogout} title={`Logged in as ${user.username}`}>Log out</button>
+            <button className="btn account-btn" onClick={() => setAccountOpen(true)} title="Account">{user.username}</button>
           </div>
         </section>
 
@@ -150,6 +158,9 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
         />
       )}
       {viewing && <Viewer ride={viewing} onClose={() => setViewing(null)} />}
+      {accountOpen && (
+        <Account user={user} onClose={() => setAccountOpen(false)} onUserChange={onUserChange} onLogout={onLogout} />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </>
   );
