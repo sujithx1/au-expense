@@ -7,11 +7,10 @@ import { rateLimit } from './rateLimit.ts';
 
 interface UserRow {
   id: number;
-  name: string;
-  email: string;
+  username: string;
   password_hash: string;
 }
-type PublicUser = Pick<UserRow, 'id' | 'name' | 'email'>;
+type PublicUser = Pick<UserRow, 'id' | 'username'>;
 
 const SECRET = process.env.JWT_SECRET ?? '';
 if (SECRET.length < 16) {
@@ -19,12 +18,14 @@ if (SECRET.length < 16) {
   process.exit(1);
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Usernames are stored lowercase, so "Sujith" and "sujith" are the same account
+export const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
+const normalizeUsername = (v: unknown) => String(v ?? '').trim().toLowerCase();
 const TOKEN_DAYS = 30;
 
 const signToken = (user: PublicUser) =>
   sign({ sub: String(user.id), exp: Math.floor(Date.now() / 1000) + TOKEN_DAYS * 24 * 60 * 60 }, SECRET, 'HS256');
-const publicUser = (u: PublicUser): PublicUser => ({ id: u.id, name: u.name, email: u.email });
+const publicUser = (u: PublicUser): PublicUser => ({ id: u.id, username: u.username });
 
 // Protects routes: expects "Authorization: Bearer <token>"
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
@@ -50,40 +51,41 @@ auth.use('/register', limiter);
 
 auth.post('/register', async (c) => {
   const body = await readJson(c);
-  const name = String(body.name ?? '').trim().slice(0, 60);
-  const email = String(body.email ?? '').trim().toLowerCase();
+  const username = normalizeUsername(body.username);
   const password = String(body.password ?? '');
 
-  if (!EMAIL_RE.test(email)) return c.json({ error: 'Enter a valid email' }, 400);
+  if (!USERNAME_RE.test(username)) {
+    return c.json({ error: 'Username must be 3–30 characters: letters, numbers, . _ or -' }, 400);
+  }
   if (password.length < 6) return c.json({ error: 'Password must be at least 6 characters' }, 400);
-
-  const exists = await query('SELECT 1 FROM users WHERE email = $1', [email]);
-  if (exists.rowCount) return c.json({ error: 'An account with this email already exists' }, 409);
 
   // Bun's built-in hashing (argon2id); no bcrypt package needed
   const hash = await Bun.password.hash(password);
   const { rows } = await query<PublicUser>(
-    'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email',
-    [name, email, hash]
+    `INSERT INTO users (username, password_hash) VALUES ($1, $2)
+     ON CONFLICT (username) DO NOTHING
+     RETURNING id, username`,
+    [username, hash]
   );
-  const user = rows[0]!;
+  const user = rows[0];
+  if (!user) return c.json({ error: 'That username is taken' }, 409);
   return c.json({ token: await signToken(user), user: publicUser(user) }, 201);
 });
 
 auth.post('/login', async (c) => {
   const body = await readJson(c);
-  const email = String(body.email ?? '').trim().toLowerCase();
+  const username = normalizeUsername(body.username);
   const password = String(body.password ?? '');
-  const { rows } = await query<UserRow>('SELECT * FROM users WHERE email = $1', [email]);
+  const { rows } = await query<UserRow>('SELECT id, username, password_hash FROM users WHERE username = $1', [username]);
   const user = rows[0];
   if (!user || !(await Bun.password.verify(password, user.password_hash))) {
-    return c.json({ error: 'Wrong email or password' }, 401);
+    return c.json({ error: 'Wrong username or password' }, 401);
   }
   return c.json({ token: await signToken(user), user: publicUser(user) });
 });
 
 auth.get('/me', requireAuth, async (c) => {
-  const { rows } = await query<PublicUser>('SELECT id, name, email FROM users WHERE id = $1', [c.get('userId')]);
+  const { rows } = await query<PublicUser>('SELECT id, username FROM users WHERE id = $1', [c.get('userId')]);
   if (!rows[0]) return c.json({ error: 'Account not found' }, 401);
   return c.json({ user: rows[0] });
 });
