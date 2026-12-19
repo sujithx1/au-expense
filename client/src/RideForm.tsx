@@ -1,26 +1,47 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api.js';
-import { APPS, RIDES, SLOTS, compressImage, inr, useShot, ymd } from './utils.js';
-import Modal from './Modal.jsx';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { api } from './api';
+import { APPS, RIDES, SLOTS, compressImage, inr, useShot, ymd } from './utils';
+import type { AppName, Ride, RideInput, RideType, Slot } from './types';
+import Modal from './Modal';
+
+interface FormState {
+  date: string;
+  slot: Slot;
+  ride: RideType;
+  app: AppName;
+  amount: string;
+  note: string;
+}
+
+interface RideFormProps {
+  ride: Ride | null; // null = new ride
+  known: Ride[]; // rides already loaded, for the duplicate warning
+  recent: Ride[]; // latest rides, newest first, for suggestions
+  onClose: () => void;
+  onSaved: (ride: Ride | null, message: string) => void;
+  notify: (message: string) => void;
+}
 
 // Suggestion for a new ride: morning before 3 PM, evening after;
 // ride type and app copied from your last ride in that slot.
-function suggest(recent) {
-  const slot = new Date().getHours() < 15 ? 'Morning' : 'Evening';
-  const last = recent.find((r) => r.slot === slot) || recent[0];
-  return { date: ymd(new Date()), slot, ride: last?.ride || 'Auto', app: last?.app || 'Rapido', amount: '', note: '' };
+function suggest(recent: Ride[]): FormState {
+  const slot: Slot = new Date().getHours() < 15 ? 'Morning' : 'Evening';
+  const last = recent.find((r) => r.slot === slot) ?? recent[0];
+  return { date: ymd(new Date()), slot, ride: last?.ride ?? 'Auto', app: last?.app ?? 'Rapido', amount: '', note: '' };
 }
 
-export default function RideForm({ ride, known, recent, onClose, onSaved, notify }) {
-  const [form, setForm] = useState(() =>
-    ride ? { date: ride.date, slot: ride.slot, ride: ride.ride, app: ride.app, amount: String(ride.amount), note: ride.note } : suggest(recent)
+export default function RideForm({ ride, known, recent, onClose, onSaved, notify }: RideFormProps) {
+  const [form, setForm] = useState<FormState>(() =>
+    ride
+      ? { date: ride.date, slot: ride.slot, ride: ride.ride, app: ride.app, amount: String(ride.amount), note: ride.note }
+      : suggest(recent)
   );
-  const [shot, setShot] = useState(undefined); // undefined = unchanged, null = removed, dataURL = new
+  const [shot, setShot] = useState<string | null | undefined>(undefined); // undefined = unchanged, null = removed
   const [busy, setBusy] = useState(false);
   const [processing, setProcessing] = useState(false);
   const existingShot = useShot(ride);
-  const amountRef = useRef(null);
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const amountRef = useRef<HTMLInputElement>(null);
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
     if (!ride) setTimeout(() => amountRef.current?.focus(), 50);
@@ -37,21 +58,21 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
 
   const preview = shot === undefined ? existingShot : shot;
 
-  async function pickFile(e) {
-    const file = e.target.files[0];
+  async function pickFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setProcessing(true);
     try {
       setShot(await compressImage(file));
     } catch (err) {
-      notify(err.message);
+      notify((err as Error).message);
     } finally {
       setProcessing(false);
     }
   }
 
-  async function save(e, close) {
+  async function save(e: FormEvent, close: () => void) {
     e.preventDefault();
     const amount = parseFloat(form.amount);
     if (!form.date) return notify('Pick a date');
@@ -59,30 +80,30 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
       amountRef.current?.focus();
       return notify('Enter the amount');
     }
-    const body = { ...form, amount, note: form.note.trim() };
+    const body: RideInput = { ...form, amount, note: form.note.trim() };
     if (shot !== undefined) body.screenshot = shot;
     setBusy(true);
     try {
       const saved = ride
-        ? await api(`/rides/${ride.id}`, { method: 'PUT', body })
-        : await api('/rides', { method: 'POST', body });
+        ? await api<Ride>(`/rides/${ride.id}`, { method: 'PUT', body })
+        : await api<Ride>('/rides', { method: 'POST', body });
       close();
       onSaved(saved, ride ? 'Updated' : 'Saved');
     } catch (err) {
-      notify(err.message);
+      notify((err as Error).message);
       setBusy(false);
     }
   }
 
-  async function remove(close) {
-    if (!confirm('Delete this ride and its screenshot?')) return;
+  async function remove(close: () => void) {
+    if (!ride || !confirm('Delete this ride and its screenshot?')) return;
     setBusy(true);
     try {
       await api(`/rides/${ride.id}`, { method: 'DELETE' });
       close();
       onSaved(null, 'Deleted');
     } catch (err) {
-      notify(err.message);
+      notify((err as Error).message);
       setBusy(false);
     }
   }
@@ -146,7 +167,15 @@ export default function RideForm({ ride, known, recent, onClose, onSaved, notify
   );
 }
 
-function Chips({ label, name, options, value, onChange }) {
+interface ChipsProps<T extends string> {
+  label: string;
+  name: string;
+  options: readonly T[];
+  value: T;
+  onChange: (value: T) => void;
+}
+
+function Chips<T extends string>({ label, name, options, value, onChange }: ChipsProps<T>) {
   return (
     <div className="field"><span>{label}</span>
       <div className="chips">

@@ -1,62 +1,72 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from './api.js';
-import { download, fmtDay, fmtMonth, inr, shiftMonth, sum, thisMonth, toCSV, useIsDesktop, useShot, useSlow } from './utils.js';
-import RideForm from './RideForm.jsx';
-import Modal from './Modal.jsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { download, fmtDay, fmtMonth, inr, shiftMonth, sum, thisMonth, toCSV, useIsDesktop, useShot, useSlow } from './utils';
+import type { Ride, Slot, User } from './types';
+import RideForm from './RideForm';
+import Modal from './Modal';
 
-const FILTERS = [
+type Filter = 'all' | 'Morning' | 'Evening' | 'noproof';
+const FILTERS: [Filter, string][] = [
   ['all', 'All'],
   ['Morning', 'Morning'],
   ['Evening', 'Evening'],
   ['noproof', 'No screenshot'],
 ];
 
-export default function Dashboard({ user, onLogout }) {
+interface RideActions {
+  onEdit: (ride: Ride) => void;
+  onView: (ride: Ride) => void;
+}
+
+export default function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [month, setMonth] = useState(thisMonth);
-  const [filter, setFilter] = useState('all');
-  const [rides, setRides] = useState([]);
-  const [recent, setRecent] = useState([]);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [rides, setRides] = useState<Ride[]>([]);
+  const [recent, setRecent] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(undefined); // undefined = closed, null = new ride, object = edit
-  const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState<Ride | null | undefined>(undefined); // undefined = closed, null = new ride
+  const [viewing, setViewing] = useState<Ride | null>(null);
   const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isDesktop = useIsDesktop();
   const slow = useSlow(loading);
 
-  const notify = useCallback((msg) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
-    clearTimeout(notify.t);
-    notify.t = setTimeout(() => setToast(''), 2200);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2200);
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [list, rec] = await Promise.all([api(`/rides?month=${month}`), api('/rides?recent=60')]);
+      const [list, rec] = await Promise.all([api<Ride[]>(`/rides?month=${month}`), api<Ride[]>('/rides?recent=60')]);
       setRides(list);
       setRecent(rec);
     } catch (e) {
-      setError(e.message);
+      setError((e as Error).message);
     } finally {
       setLoading(false);
     }
   }, [month]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const shown = useMemo(
     () => rides.filter((r) => filter === 'all' || (filter === 'noproof' ? !r.hasShot : r.slot === filter)),
     [rides, filter]
   );
   const days = useMemo(() => {
-    const m = new Map();
-    for (const r of shown) m.set(r.date, [...(m.get(r.date) || []), r]);
+    const m = new Map<string, Ride[]>();
+    for (const r of shown) m.set(r.date, [...(m.get(r.date) ?? []), r]);
     return [...m];
   }, [shown]);
 
-  function afterSave(ride, msg) {
+  function afterSave(ride: Ride | null, msg: string) {
     setEditing(undefined);
     notify(msg);
     if (ride && ride.date.slice(0, 7) !== month) setMonth(ride.date.slice(0, 7));
@@ -145,9 +155,9 @@ export default function Dashboard({ user, onLogout }) {
   );
 }
 
-const Tag = ({ slot }) => <span className={`tag ${slot.toLowerCase()}`}>{slot}</span>;
+const Tag = ({ slot }: { slot: Slot }) => <span className={`tag ${slot.toLowerCase()}`}>{slot}</span>;
 
-function RideCard({ ride, onEdit, onView }) {
+function RideCard({ ride, onEdit, onView }: { ride: Ride } & RideActions) {
   return (
     <div className="ride">
       <button className="ride-main" onClick={() => onEdit(ride)}>
@@ -167,7 +177,7 @@ function RideCard({ ride, onEdit, onView }) {
   );
 }
 
-function RideTable({ rides, onEdit, onView }) {
+function RideTable({ rides, onEdit, onView }: { rides: Ride[] } & RideActions) {
   return (
     <div className="table-wrap">
       <table>
@@ -200,7 +210,7 @@ function RideTable({ rides, onEdit, onView }) {
   );
 }
 
-function Thumb({ ride, onClick }) {
+function Thumb({ ride, onClick }: { ride: Ride; onClick: () => void }) {
   const url = useShot(ride);
   return (
     <button className="thumb" onClick={onClick} aria-label="View screenshot">
@@ -209,7 +219,7 @@ function Thumb({ ride, onClick }) {
   );
 }
 
-function Viewer({ ride, onClose }) {
+function Viewer({ ride, onClose }: { ride: Ride; onClose: () => void }) {
   const url = useShot(ride);
   return (
     <Modal className="viewer" onClose={onClose}>
