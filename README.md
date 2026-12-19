@@ -68,7 +68,6 @@ Tables are created automatically when the server starts.
 2. Set environment variables:
    - `DATABASE_URL` — the Neon connection string
    - `JWT_SECRET` — a long random string (the blueprint generates one)
-   - `CLIENT_URL` — your frontend URL from step 3 (you can fill this in after step 3)
 3. Check `https://<your-api>.onrender.com/api/health` returns `{"ok":true}`.
 
 Render's free plan sleeps after 15 minutes without traffic; the first request after that takes ~30–60 seconds. The app shows "Waking up the server…" while it waits.
@@ -79,8 +78,8 @@ Render's free plan sleeps after 15 minutes without traffic; the first request af
 
 Set the environment variable `VITE_API_URL` to your Render URL (e.g. `https://ride-expenses-api.onrender.com`, no trailing slash), then deploy.
 
-### 4. Connect them
-Put the frontend URL in Render's `CLIENT_URL` (comma-separate several, e.g. a Vercel URL and a custom domain) and redeploy the backend. Open the site on your phone and choose **Add to Home Screen**.
+### 4. Done
+The API accepts requests from any origin (CORS `*`), so there is nothing to connect on the backend side. Open the site on your phone and choose **Add to Home Screen**.
 
 ## API
 
