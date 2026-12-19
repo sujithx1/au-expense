@@ -1,6 +1,7 @@
-import { Router } from 'express';
+import { Hono } from 'hono';
 import { query } from './db.ts';
 import { requireAuth } from './auth.ts';
+import { readJson, type AppEnv } from './env.ts';
 
 export const SLOTS = ['Morning', 'Evening', 'Other'] as const;
 export const RIDES = ['Auto', 'Cab', 'Bike'] as const;
@@ -26,7 +27,6 @@ export interface Ride extends RideInput {
   updatedAt: string;
 }
 
-// undefined = keep as is, null = remove, Buffer = new image
 type ShotChange = { keep: true } | { data: Buffer | null } | { error: string };
 
 const MAX_SHOT_BYTES = 2 * 1024 * 1024; // 2 MB after compression is plenty
@@ -34,12 +34,10 @@ const COLS = `id, date, slot, ride, app, amount, note,
   (screenshot IS NOT NULL) AS "hasShot", created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
-
-export const ridesRouter = Router();
-ridesRouter.use(requireAuth);
+const parseId = (v: string) => (/^\d+$/.test(v) ? Number(v) : null);
 
 // Validates the request body
-function parseRide(body: Record<string, unknown> = {}): { ride: RideInput } | { error: string } {
+function parseRide(body: Record<string, unknown>): { ride: RideInput } | { error: string } {
   const date = String(body.date ?? '');
   const amount = Number(body.amount);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) return { error: 'Invalid date' };
@@ -70,48 +68,57 @@ function parseShot(value: unknown): ShotChange {
   return { data };
 }
 
+export const rides = new Hono<AppEnv>();
+rides.use('*', requireAuth);
+
 // GET /api/rides?month=2026-12  (or ?recent=50 for the latest entries, used for suggestions)
-ridesRouter.get('/', async (req, res) => {
-  if (req.query.recent) {
-    const limit = Math.min(Number(req.query.recent) || 50, 200);
+rides.get('/', async (c) => {
+  const userId = c.get('userId');
+  const recent = c.req.query('recent');
+  if (recent) {
+    const limit = Math.min(Number(recent) || 50, 200);
     const { rows } = await query<Ride>(
       `SELECT ${COLS} FROM rides WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
-      [req.userId, limit]
+      [userId, limit]
     );
-    return void res.json(rows);
+    return c.json(rows);
   }
-  const month = String(req.query.month ?? '');
-  if (!/^\d{4}-\d{2}$/.test(month)) return void res.status(400).json({ error: 'month must look like 2026-12' });
+  const month = c.req.query('month') ?? '';
+  if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'month must look like 2026-12' }, 400);
   const { rows } = await query<Ride>(
     `SELECT ${COLS} FROM rides
      WHERE user_id = $1 AND date >= $2::date AND date < ($2::date + INTERVAL '1 month')
      ORDER BY date DESC, created_at DESC`,
-    [req.userId, `${month}-01`]
+    [userId, `${month}-01`]
   );
-  res.json(rows);
+  return c.json(rows);
 });
 
-ridesRouter.post('/', async (req, res) => {
-  const parsed = parseRide(req.body);
-  const shot = parseShot(req.body?.screenshot ?? null);
-  if ('error' in parsed) return void res.status(400).json({ error: parsed.error });
-  if ('error' in shot) return void res.status(400).json({ error: shot.error });
+rides.post('/', async (c) => {
+  const body = await readJson(c);
+  const parsed = parseRide(body);
+  const shot = parseShot(body.screenshot ?? null);
+  if ('error' in parsed) return c.json({ error: parsed.error }, 400);
+  if ('error' in shot) return c.json({ error: shot.error }, 400);
   const { ride } = parsed;
   const { rows } = await query<Ride>(
     `INSERT INTO rides (user_id, date, slot, ride, app, amount, note, screenshot)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLS}`,
-    [req.userId, ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, 'data' in shot ? shot.data : null]
+    [c.get('userId'), ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, 'data' in shot ? shot.data : null]
   );
-  res.status(201).json(rows[0]);
+  return c.json(rows[0], 201);
 });
 
-ridesRouter.put('/:id', async (req, res) => {
-  const parsed = parseRide(req.body);
-  const shot = parseShot(req.body?.screenshot);
-  if ('error' in parsed) return void res.status(400).json({ error: parsed.error });
-  if ('error' in shot) return void res.status(400).json({ error: shot.error });
+rides.put('/:id', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'Invalid id' }, 400);
+  const body = await readJson(c);
+  const parsed = parseRide(body);
+  const shot = parseShot(body.screenshot);
+  if ('error' in parsed) return c.json({ error: parsed.error }, 400);
+  if ('error' in shot) return c.json({ error: shot.error }, 400);
   const { ride } = parsed;
-  const params: unknown[] = [ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, req.params.id, req.userId];
+  const params: unknown[] = [ride.date, ride.slot, ride.ride, ride.app, ride.amount, ride.note, id, c.get('userId')];
   let shotSql = '';
   if ('data' in shot) {
     params.push(shot.data);
@@ -122,23 +129,27 @@ ridesRouter.put('/:id', async (req, res) => {
      WHERE id = $7 AND user_id = $8 RETURNING ${COLS}`,
     params
   );
-  if (!rows[0]) return void res.status(404).json({ error: 'Ride not found' });
-  res.json(rows[0]);
+  if (!rows[0]) return c.json({ error: 'Ride not found' }, 404);
+  return c.json(rows[0]);
 });
 
-ridesRouter.delete('/:id', async (req, res) => {
-  const { rowCount } = await query('DELETE FROM rides WHERE id = $1 AND user_id = $2', [req.params.id, req.userId]);
-  if (!rowCount) return void res.status(404).json({ error: 'Ride not found' });
-  res.status(204).end();
+rides.delete('/:id', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'Invalid id' }, 400);
+  const { rowCount } = await query('DELETE FROM rides WHERE id = $1 AND user_id = $2', [id, c.get('userId')]);
+  if (!rowCount) return c.json({ error: 'Ride not found' }, 404);
+  return c.body(null, 204);
 });
 
-ridesRouter.get('/:id/screenshot', async (req, res) => {
+rides.get('/:id/screenshot', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'Invalid id' }, 400);
   const { rows } = await query<{ screenshot: Buffer | null }>(
     'SELECT screenshot FROM rides WHERE id = $1 AND user_id = $2',
-    [req.params.id, req.userId]
+    [id, c.get('userId')]
   );
   const data = rows[0]?.screenshot;
-  if (!data) return void res.status(404).json({ error: 'No screenshot' });
+  if (!data) return c.json({ error: 'No screenshot' }, 404);
   const type = data[0] === 0x89 ? 'image/png' : data[0] === 0x52 ? 'image/webp' : 'image/jpeg';
-  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' }).send(data);
+  return c.body(new Uint8Array(data), 200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
 });
