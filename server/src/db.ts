@@ -1,9 +1,9 @@
 import pg from 'pg';
 
 // Keep DATE columns as plain 'YYYY-MM-DD' strings (no timezone shifts)
-pg.types.setTypeParser(1082, (v) => v);
+pg.types.setTypeParser(1082, (v: string) => v);
 // NUMERIC -> JS number
-pg.types.setTypeParser(1700, (v) => parseFloat(v));
+pg.types.setTypeParser(1700, (v: string) => parseFloat(v));
 
 if (!process.env.DATABASE_URL) {
   console.error('DATABASE_URL is not set. Copy .env.example to .env and fill it in.');
@@ -15,10 +15,11 @@ export const pool = new pg.Pool({
   max: 5,
 });
 
-export const query = (text, params) => pool.query(text, params);
+export const query = <T extends pg.QueryResultRow = pg.QueryResultRow>(text: string, params?: unknown[]) =>
+  pool.query<T>(text, params);
 
 // Creates the tables on startup if they don't exist yet
-export async function migrate() {
+export async function migrate(): Promise<void> {
   await query(`
     CREATE TABLE IF NOT EXISTS users (
       id            SERIAL PRIMARY KEY,
