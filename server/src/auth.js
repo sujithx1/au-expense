@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import { query } from './db.js';
@@ -42,7 +41,8 @@ authRouter.post('/register', async (req, res) => {
   const exists = await query('SELECT 1 FROM users WHERE email = $1', [email]);
   if (exists.rowCount) return res.status(409).json({ error: 'An account with this email already exists' });
 
-  const hash = await bcrypt.hash(password, 10);
+  // Bun's built-in hashing (argon2id); no bcrypt package needed
+  const hash = await Bun.password.hash(password);
   const { rows } = await query(
     'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email',
     [name, email, hash]
@@ -55,7 +55,7 @@ authRouter.post('/login', async (req, res) => {
   const password = String(req.body.password || '');
   const { rows } = await query('SELECT * FROM users WHERE email = $1', [email]);
   const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+  if (!user || !(await Bun.password.verify(password, user.password_hash))) {
     return res.status(401).json({ error: 'Wrong email or password' });
   }
   res.json({ token: sign(user), user: publicUser(user) });
