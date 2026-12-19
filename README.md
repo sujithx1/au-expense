@@ -3,6 +3,7 @@
 Log every auto / cab ride (Rapido, Uber, Ola…) with the date, amount and payment screenshot, so you don't have to dig through payment history at the end of the month.
 
 - Sign up with a username + password (3–30 characters: letters, numbers, `.` `_` `-`; not case-sensitive); each person sees only their own rides.
+- **Account** screen (tap your username): change your username or password; both ask for your current password. Email + verification is planned and hidden behind `SHOW_EMAIL` in `client/src/Account.tsx`.
 - Phone: card list grouped by day. Laptop: table with totals and screenshot thumbnails.
 - Suggests **Morning** before 3 PM and **Evening** after, reuses your last ride type and app, and offers your recent amounts as one-tap buttons.
 - Warns if you already logged a morning/evening ride on that date.
@@ -112,6 +113,8 @@ All `/api/rides` routes need `Authorization: Bearer <token>`.
 | POST | `/api/auth/register` | `{ username, password }` → `{ token, user }` |
 | POST | `/api/auth/login` | `{ username, password }` → `{ token, user }` |
 | GET | `/api/auth/me` | current user `{ id, username }` |
+| PUT | `/api/auth/username` | `{ username, currentPassword }` → `{ user }` |
+| PUT | `/api/auth/password` | `{ currentPassword, newPassword }` → `{ ok: true }` |
 | GET | `/api/rides?month=2026-12` | rides in a month |
 | GET | `/api/rides?recent=50` | latest rides (for suggestions) |
 | POST | `/api/rides/upload-signature` | signature for one direct Cloudinary upload |
