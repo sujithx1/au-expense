@@ -8,7 +8,7 @@ Log every auto / cab ride (Rapido, Uber, Ola…) with the date, amount and payme
 - Suggests **Morning** before 3 PM and **Evening** after, reuses your last ride type and app, and offers your recent amounts as one-tap buttons.
 - Warns if you already logged a morning/evening ride on that date.
 - Screenshots are compressed in the browser and uploaded straight to Cloudinary (private, viewable only through signed links).
-- Export any month to CSV for reimbursement.
+- Export any month to **Excel** (.xlsx: real dates and ₹ amounts, live Total plus Morning/Evening/Other subtotals, a clickable screenshot link per ride, missing screenshots in red) or CSV for reimbursement. The Excel library loads only when you export.
 
 ## Stack
 
