@@ -57,7 +57,7 @@ export function toCSV(list: Ride[]): string {
   return '\ufeff' + rows.map((row) => row.map(q).join(',')).join('\r\n');
 }
 
-export function download(name: string, content: string, type: string) {
+export function download(name: string, content: BlobPart, type: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type }));
   a.download = name;
