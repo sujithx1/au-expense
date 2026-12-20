@@ -86,6 +86,20 @@ export default function Dashboard({ user, onUserChange, onLogout }: DashboardPro
     download(`ride-expenses-${month}.csv`, toCSV(rides), 'text/csv');
   }
 
+  const [exporting, setExporting] = useState(false);
+  async function exportXlsx() {
+    if (!rides.length) return notify('No rides this month');
+    setExporting(true);
+    try {
+      const { exportExcel } = await import('./excel'); // loaded only when needed
+      await exportExcel(rides, month, user.username, download);
+    } catch {
+      notify('Could not create the Excel file');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <>
       <header className="top">
@@ -111,7 +125,8 @@ export default function Dashboard({ user, onUserChange, onLogout }: DashboardPro
             ))}
           </div>
           <div className="actions">
-            <button className="btn" onClick={exportCsv}>Export CSV</button>
+            <button className="btn" onClick={exportXlsx} disabled={exporting}>{exporting ? 'Exporting…' : 'Excel'}</button>
+            <button className="btn" onClick={exportCsv}>CSV</button>
             <button className="btn account-btn" onClick={() => setAccountOpen(true)} title="Account">{user.username}</button>
           </div>
         </section>
